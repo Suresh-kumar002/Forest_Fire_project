@@ -1,0 +1,133 @@
+    <body>
+        <div class="login">
+            <h1>FWI Prediction</h1>
+            <!--Main Input for Receiving Query to our Ml-->
+            <form action="{{url_for('predict_datapoint')}}" method="POST">
+              <input type="text" name="Temperature" placeholder="Temperature" required="required" /><br>
+              <input type="text" name="RH" placeholder="RH" required="required" /><br>
+              <input type="text" name="Ws" placeholder="Ws" required="required" /><br>
+              <input type="text" name="Rain" placeholder="Rain" required="required" /><br>
+              <input type="text" name="FFMC" placeholder="FFMC" required="required" /><br>
+              <input type="text" name="DMC" placeholder="DMC" required="required" /><br>
+              <input type="text" name="ISI" placeholder="ISI" required="required" /><br>
+              <input type="text" name="Classes" placeholder="Classes" required="required" /><br>
+              <input type="text" name="Region" placeholder="Region" required="required" /><br>
+              
+
+              <button type="submit" class="btn btn-primary btn-block btn-large">Predict</button>
+            </form>
+
+            <H2>
+                THE FWI Prediction is {{result}}
+            </H2>
+
+        </div>
+    </body>
+</html>
+            </div>
+        </div>
+
+        <script>
+            // Live preview and simple validation UI
+            const fields = ['Temperature','RH','Ws','Rain','FFMC','DMC','ISI','Classes','Region'];
+            const summary = document.getElementById('live-summary');
+            const form = document.getElementById('predict-form');
+            const btn = document.getElementById('predict-btn');
+            const meterFill = document.getElementById('meter-fill');
+            const previewValue = document.getElementById('preview-value');
+
+            function computePreview(vals){
+                // simple normalized weighted estimator for interactive preview (client-side only)
+                // weights chosen to give a visible range; not a model substitute
+                const T = Math.max(0, Math.min(50, vals.Temperature || 0));
+                const RH = Math.max(0, Math.min(100, vals.RH || 0));
+                const FFMC = Math.max(0, Math.min(100, vals.FFMC || 0));
+                const ISI = Math.max(0, Math.min(30, vals.ISI || 0));
+                const Ws = Math.max(0, Math.min(50, vals.Ws || 0));
+                const Rain = Math.max(0, Math.min(50, vals.Rain || 0));
+                const DMC = Math.max(0, Math.min(100, vals.DMC || 0));
+                const classes = Number(vals.Classes || 0);
+                const region = Number(vals.Region || 0);
+
+                const score = (
+                    0.25 * (T/50) +
+                    0.18 * (FFMC/100) +
+                    0.15 * (ISI/30) +
+                    0.12 * (Ws/50) -
+                    0.12 * (Rain/50) -
+                    0.08 * (RH/100) +
+                    0.12 * classes +
+                    0.06 * region
+                );
+                // scale to typical FWI-like 0-31 range for preview
+                const scaled = Math.max(0, Math.min(31, Math.round(score * 31)));
+                return scaled;
+            }
+
+            function updateSummary(){
+                const values = {};
+                fields.forEach(f => {
+                    const el = document.getElementById(f);
+                    values[f] = el ? el.value : '';
+                });
+
+                const summaryText = Object.keys(values).map(k => `${k}: ${values[k]||'—'}`).join(' • ');
+                summary.textContent = summaryText;
+
+                // enable button only if all required numeric inputs and selects are valid
+                const numericValid = ['Temperature','RH','Ws','FFMC','DMC','ISI','Rain'].every(id => {
+                    const el = document.getElementById(id);
+                    return el && el.value !== '' && !isNaN(el.value);
+                });
+                const selectsValid = ['Classes','Region'].every(id => {
+                    const el = document.getElementById(id);
+                    return el && el.value !== '' && !isNaN(el.value);
+                });
+
+                btn.disabled = !(numericValid && selectsValid);
+
+                // update preview meter
+                const preview = computePreview({
+                    Temperature: Number(values.Temperature), RH: Number(values.RH), Ws: Number(values.Ws),
+                    Rain: Number(values.Rain), FFMC: Number(values.FFMC), DMC: Number(values.DMC), ISI: Number(values.ISI),
+                    Classes: values.Classes, Region: values.Region
+                });
+                const pct = Math.round((preview/31) * 100);
+                meterFill.style.width = pct + '%';
+                previewValue.textContent = `Preview FWI: ${preview}`;
+                    // update gauge in right panel
+                    updateGauge(preview);
+            }
+
+            fields.forEach(name => {
+                const el = document.getElementById(name);
+                if(!el) return;
+                el.addEventListener('input', updateSummary);
+                el.addEventListener('change', updateSummary);
+            });
+
+            // initial call
+            updateSummary();
+
+            // gauge helper
+            const gaugeArc = document.getElementById('gauge-arc');
+            const gaugeNum = document.getElementById('gauge-num');
+            function updateGauge(val){
+                if(!gaugeArc) return;
+                const max = 31;
+                const fraction = Math.max(0, Math.min(1, val/max));
+                const circumference = 628; // approximate arc length used in dasharray
+                const offset = Math.round(circumference * (1 - fraction));
+                gaugeArc.style.strokeDashoffset = offset;
+                gaugeNum.textContent = (Math.round(val*100)/100).toFixed(2);
+            }
+
+            // on load, if server result is numeric, show it on gauge
+            const serverResultEl = document.getElementById('server-result');
+            if(serverResultEl){
+                const sr = parseFloat(serverResultEl.textContent);
+                if(!isNaN(sr)) updateGauge(sr);
+            }
+        </script>
+    </body>
+</html>
